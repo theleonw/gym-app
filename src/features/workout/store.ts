@@ -75,6 +75,37 @@ export const defaultRx = (e: ExerciseFull, settings: UserSettings): Prescription
   notes: null,
 });
 
+/** Reconstruye la prescripción a partir de un entreno ya hecho ("repetir último entreno"). */
+export function itemsFromSession(
+  exercises: { exercise_id: string; superset_group: number | null; rest_seconds: number | null; sets: { set_type: SetType; reps: number }[] }[],
+  map: Map<string, ExerciseFull>,
+  settings: UserSettings,
+): StartItem[] {
+  const out: StartItem[] = [];
+  for (const we of exercises) {
+    const exercise = map.get(we.exercise_id);
+    if (!exercise) continue;
+    const working = we.sets.filter((x) => x.set_type !== 'warmup');
+    const reps = working.map((x) => x.reps).filter((r) => r > 0);
+    const base = defaultRx(exercise, settings);
+    const rep_min = reps.length ? Math.min(...reps) : base.rep_min;
+    out.push({
+      exercise,
+      routine_exercise_id: null,
+      superset_group: we.superset_group,
+      rx: {
+        ...base,
+        target_sets: Math.max(1, Math.min(12, working.length || base.target_sets)),
+        warmup_sets: Math.min(6, we.sets.length - working.length),
+        rep_min,
+        rep_max: Math.max(rep_min, reps.length ? Math.max(...reps) : base.rep_max),
+        rest_seconds: we.rest_seconds ?? base.rest_seconds,
+      },
+    });
+  }
+  return out;
+}
+
 function makeSet(we: WorkoutExercise, index: number, type: SetType, weight: number, reps: number, rx: Prescription): WorkoutSet {
   return {
     id: uuid(),
@@ -139,6 +170,7 @@ interface WorkoutState {
   addSet(exIdx: number): void;
   removeSet(exIdx: number, setId: string): void;
   addExercise(e: ExerciseFull, settings: UserSettings): Promise<void>;
+  toggleSupersetWithNext(exIdx: number): void;
   removeExercise(exIdx: number): void;
   swapExercise(exIdx: number, e: ExerciseFull): Promise<void>;
   setExerciseNote(exIdx: number, note: string): void;
@@ -323,14 +355,30 @@ export const useWorkout = create<WorkoutState>((set, get) => {
             livePRs: [...next.livePRs.filter((p) => p.exercise_id !== ex.info.id), { exercise_id: ex.info.id, name_es: ex.info.name_es, kinds: prs, weight_kg: updated.weight_kg, reps: updated.reps }],
           };
         }
-        if (settings.auto_start_rest_timer) {
-          const timer = startTimer(ex.we.rest_seconds ?? ex.rx.rest_seconds, ex.info.name_es);
-          next = { ...next, timer };
-          if (settings.timer_sound_enabled || settings.timer_vibration_enabled) void scheduleRestFinished(new Date(timer.endsAt!), ex.info.name_es);
+        // Superseries: se pasa al siguiente ejercicio del grupo sin descanso; el descanso llega al cerrar la ronda.
+        const group = ex.we.superset_group;
+        const members = group === null ? [] : next.exercises.map((e, i) => (e.we.superset_group === group ? i : -1)).filter((i) => i >= 0);
+        const pendingIn = (i: number) => next.exercises[i]!.sets.some((s) => !s.is_completed);
+        const laterPartner = members.find((i) => i > exIdx && pendingIn(i));
+        const firstPending = members.find((i) => pendingIn(i));
+        if (members.length > 1 && laterPartner !== undefined) {
+          next = { ...next, currentIndex: laterPartner };
+        } else {
+          if (settings.auto_start_rest_timer) {
+            const label = members.length > 1 ? 'Superserie' : ex.info.name_es;
+            const timer = startTimer(ex.we.rest_seconds ?? ex.rx.rest_seconds, label);
+            next = { ...next, timer };
+            if (settings.timer_sound_enabled || settings.timer_vibration_enabled) void scheduleRestFinished(new Date(timer.endsAt!), label);
+          }
+          if (members.length > 1 && firstPending !== undefined) {
+            next = { ...next, currentIndex: firstPending };
+          } else {
+            // Avanza al siguiente ejercicio cuando se completan todas sus series (o toda la superserie).
+            const lastOfBlock = members.length > 1 ? Math.max(...members) : exIdx;
+            const allDone = members.length > 1 ? firstPending === undefined : next.exercises[exIdx]!.sets.every((s) => s.is_completed);
+            if (allDone && lastOfBlock < next.exercises.length - 1 && (exIdx === next.currentIndex || members.includes(next.currentIndex))) next = { ...next, currentIndex: lastOfBlock + 1 };
+          }
         }
-        // Avanza al siguiente ejercicio cuando se completan todas sus series.
-        const allDone = next.exercises[exIdx]!.sets.every((s) => s.is_completed);
-        if (allDone && exIdx === next.currentIndex && exIdx < next.exercises.length - 1) next = { ...next, currentIndex: exIdx + 1 };
       }
       commit(next);
       void workoutsRepo.syncSet(updated);
@@ -397,6 +445,34 @@ export const useWorkout = create<WorkoutState>((set, get) => {
         for (const s of sets) void workoutsRepo.syncSet(s);
       }
       commit(mutateExercise(cur, idx, (x) => ({ ...x, last: lastRows, bests: bests.get(e.id) ?? null, sets })));
+    },
+
+    toggleSupersetWithNext(exIdx) {
+      const w = get().workout;
+      const a = w?.exercises[exIdx];
+      const b = w?.exercises[exIdx + 1];
+      if (!w || !a || !b) return;
+      const t = nowIso();
+      let exercises = w.exercises;
+      if (a.we.superset_group !== null && a.we.superset_group === b.we.superset_group) {
+        // Separar: el bloque se corta entre a y b; los que queden solos pierden el grupo.
+        const g = a.we.superset_group;
+        const fresh = exercises.reduce((m, e) => Math.max(m, e.we.superset_group ?? 0), 0) + 1;
+        exercises = exercises.map((e, i) => (i > exIdx && e.we.superset_group === g ? { ...e, we: { ...e.we, superset_group: fresh, client_updated_at: t } } : e));
+        for (const grp of [g, fresh]) {
+          const idxs = exercises.map((e, i) => (e.we.superset_group === grp ? i : -1)).filter((i) => i >= 0);
+          if (idxs.length === 1) exercises = exercises.map((e, i) => (i === idxs[0] ? { ...e, we: { ...e.we, superset_group: null, client_updated_at: t } } : e));
+        }
+      } else {
+        const g = a.we.superset_group ?? b.we.superset_group ?? Math.min(20, exercises.reduce((m, e) => Math.max(m, e.we.superset_group ?? 0), 0) + 1);
+        const old = b.we.superset_group;
+        exercises = exercises.map((e, i) =>
+          i === exIdx || i === exIdx + 1 || (old !== null && e.we.superset_group === old) ? { ...e, we: { ...e.we, superset_group: g, client_updated_at: t } } : e,
+        );
+      }
+      const changed = exercises.filter((e, i) => e.we !== w.exercises[i]!.we);
+      commit({ ...w, exercises });
+      for (const e of changed) void workoutsRepo.syncExercise(e.we);
     },
 
     removeExercise(exIdx) {

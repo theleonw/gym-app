@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useExerciseMap, useProfile } from '@/data/queries';
 import { trackingRepo } from '@/data/repositories/tracking.repo';
+import { workoutsRepo } from '@/data/repositories/workouts.repo';
 import type { ExerciseFull, RoutineDayFull, RoutineFull } from '@/data/types';
 import { ensureNotificationPermission } from '@/native/notifications';
 import { useToast } from '@/shared/ui';
-import { defaultRx, rxFromDay, useWorkout } from './store';
+import { defaultRx, itemsFromSession, rxFromDay, useWorkout } from './store';
 
 /** Arranca un entreno (de un día de rutina o vacío) y abre el player. */
 export function useStartWorkout() {
@@ -17,7 +18,7 @@ export function useStartWorkout() {
   const active = useWorkout((s) => s.workout);
   const [starting, setStarting] = useState(false);
 
-  async function run(opts: { routine?: RoutineFull; day?: RoutineDayFull; exercises?: ExerciseFull[]; name?: string }) {
+  async function run(opts: { routine?: RoutineFull; day?: RoutineDayFull; exercises?: ExerciseFull[]; name?: string; repeatSessionId?: string }) {
     if (active) {
       navigate('/workout');
       return;
@@ -27,12 +28,18 @@ export function useStartWorkout() {
     setStarting(true);
     try {
       void ensureNotificationPermission();
-      const items = opts.day ? rxFromDay(opts.day, map, settings) : (opts.exercises ?? []).map((e) => ({ exercise: e, rx: defaultRx(e, settings), routine_exercise_id: null, superset_group: null }));
+      const prev = opts.repeatSessionId ? await workoutsRepo.detail(opts.repeatSessionId) : null;
+      const items = prev
+        ? itemsFromSession(prev.exercises, map, settings)
+        : opts.day
+          ? rxFromDay(opts.day, map, settings)
+          : (opts.exercises ?? []).map((e) => ({ exercise: e, rx: defaultRx(e, settings), routine_exercise_id: null, superset_group: null }));
+      if (prev && items.length === 0) throw new Error('Ese entreno no tiene ejercicios para repetir.');
       const bw = await trackingRepo.latestWeight().catch(() => null);
       await start({
-        name: opts.name ?? opts.day?.name ?? 'Entreno libre',
-        routineId: opts.routine?.id ?? null,
-        dayId: opts.day?.id ?? null,
+        name: opts.name ?? prev?.name ?? opts.day?.name ?? 'Entreno libre',
+        routineId: opts.routine?.id ?? prev?.routine_id ?? null,
+        dayId: opts.day?.id ?? prev?.routine_day_id ?? null,
         items,
         settings,
         bodyweightKg: bw,
