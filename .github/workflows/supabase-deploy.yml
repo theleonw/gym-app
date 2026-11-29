@@ -99,7 +99,7 @@ jobs:
           [[ -n "$ANTHROPIC_API_KEY" ]] && args+=("ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
           [[ -n "$RAPIDAPI_KEY" ]] && args+=("RAPIDAPI_KEY=$RAPIDAPI_KEY")
           if (( ${#args[@]} )); then
-            supabase secrets set --remote="$PROJECT_REF" "${args[@]}"
+            supabase secrets set --remote="$PROJECT_REF" --yes "${args[@]}"
           else
             echo "Sin claves de IA en GitHub: se usan las que ya estén en Supabase → Edge Functions → Secrets."
           fi
@@ -107,5 +107,5 @@ jobs:
       - name: Publicar Edge Functions
         run: |
           for fn in ai-routine ai-swap-exercise exercise-media; do
-            supabase functions deploy "$fn" --remote="$PROJECT_REF" --use-api
+            supabase functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes
           done
