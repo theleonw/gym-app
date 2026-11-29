@@ -86,7 +86,7 @@ jobs:
           exit 1
 
       - name: Aplicar migraciones
-        run: supabase db push --db-url "$DB_URL" --include-all
+        run: supabase db push --remote="$DB_URL" --include-all --yes
 
       - name: Secrets de las Edge Functions
         env:
