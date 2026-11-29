@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { loadUserContext } from '../functions/_shared/context.ts';
 import { ROUTINE_SYSTEM, routineUserPrompt } from '../functions/_shared/prompts.ts';
 import { llmRoutineSchema } from '../functions/_shared/schemas.ts';
+import { geminiModels, generateJson, simplifySchema } from '../functions/_shared/llm.ts';
 
 const key = Deno.env.get('GEMINI_API_KEY') ?? '';
 if (!key) {
@@ -22,8 +23,17 @@ const list = await fetch('https://generativelanguage.googleapis.com/v1beta/model
 const models = list.ok ? (((await list.json()) as { models: { name: string }[] }).models ?? []).map((m) => m.name.replace('models/', '')).filter((n) => /flash/.test(n)) : [];
 console.log(`Modelos flash disponibles: ${models.join(', ') || `(error ${list.status})`}`);
 
-const jsonSchema = z.toJSONSchema(llmRoutineSchema, { target: 'draft-2020-12', unrepresentable: 'any' });
-delete (jsonSchema as Record<string, unknown>).$schema;
+console.log(`Orden de modelos que usará la función: ${(await geminiModels(key)).join(' → ')}`);
+const t1 = Date.now();
+try {
+  const r = await generateJson({ system: ROUTINE_SYSTEM, prompt, schema: llmRoutineSchema });
+  console.log(`EXTREMO A EXTREMO: OK con ${r.model} en ${Date.now() - t1} ms, ${r.attempts} intento(s), ${r.data.days.length} días, tokens out=${r.outputTokens}`);
+} catch (e) {
+  console.log(`EXTREMO A EXTREMO: FALLÓ tras ${Date.now() - t1} ms: ${(e as Error).message}`);
+}
+if (Deno.env.get('PROBE_ALL') !== '1') Deno.exit(0);
+
+const jsonSchema = simplifySchema(z.toJSONSchema(llmRoutineSchema, { target: 'draft-2020-12', unrepresentable: 'any' }));
 
 const variants: { model: string; schema: boolean; thinking: Record<string, unknown> | null }[] = [
   { model: 'gemini-2.5-flash', schema: true, thinking: { thinkingBudget: 0 } },

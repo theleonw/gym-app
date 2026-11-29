@@ -82,14 +82,14 @@ export async function generateJson<S extends z.ZodType>(opts: {
 // ------------------------------------------------------------------ Gemini (REST)
 let geminiModelsCache: string[] | null = null;
 
-/** Modelos estables preferidos, en orden. Si uno está saturado (503/429) se prueba el siguiente. */
-const GEMINI_PREFERRED = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const flashVersion = (n: string) => parseFloat(n.split('-')[1] ?? '0');
 
 /**
- * Lista de modelos a probar: GEMINI_MODEL (si existe), los estables preferidos que la clave tenga disponibles
- * y, al final, el "flash" más reciente (puede ser preview y saturarse más).
+ * Lista de modelos a probar, en orden: GEMINI_MODEL (si existe), el Flash estable más reciente que tenga la clave,
+ * el alias gemini-flash-latest, el Flash anterior, el Flash-Lite más reciente y gemini-2.5-flash como último recurso.
+ * Google retira modelos viejos para claves nuevas (404), así que se eligen de la lista real de la clave.
  */
-async function geminiModels(key: string): Promise<string[]> {
+export async function geminiModels(key: string): Promise<string[]> {
   const configured = Deno.env.get('GEMINI_MODEL');
   if (geminiModelsCache) return geminiModelsCache;
   let available: string[] = [];
@@ -103,14 +103,32 @@ async function geminiModels(key: string): Promise<string[]> {
   } catch (err) {
     if (err instanceof HttpError) throw err;
   }
-  const latestFlash = available
-    .filter((n) => /^gemini-\d+(\.\d+)?-flash$/.test(n))
-    .sort((a, b) => parseFloat(b.split('-')[1] ?? '0') - parseFloat(a.split('-')[1] ?? '0'))[0];
-  const stable = available.length ? GEMINI_PREFERRED.filter((m) => available.includes(m)) : GEMINI_PREFERRED;
-  const list = [...new Set([configured, ...stable, latestFlash].filter((m): m is string => !!m))];
+  const flashes = available.filter((n) => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((x, y) => flashVersion(y) - flashVersion(x));
+  const lites = available.filter((n) => /^gemini-\d+(\.\d+)?-flash-lite$/.test(n)).sort((x, y) => flashVersion(y) - flashVersion(x));
+  const fallback = available.length ? [] : ['gemini-flash-latest', 'gemini-2.5-flash'];
+  const list = [
+    ...new Set(
+      [configured, flashes[0], available.includes('gemini-flash-latest') ? 'gemini-flash-latest' : null, flashes[1], lites[0], available.includes('gemini-2.5-flash') ? 'gemini-2.5-flash' : null, ...fallback].filter(
+        (m): m is string => !!m,
+      ),
+    ),
+  ];
   if (!list.length) throw new HttpError(503, 'ai_not_configured', 'No hay un modelo Gemini disponible. Define GEMINI_MODEL en los secrets.');
   geminiModelsCache = list;
   return list;
+}
+
+/**
+ * Gemini rechaza esquemas con muchas restricciones ("too many states"). Se le manda solo la forma
+ * (tipos, propiedades, requeridos, enums); los límites los valida Zod después.
+ */
+export function simplifySchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(simplifySchema);
+  if (!node || typeof node !== 'object') return node;
+  const drop = new Set(['maxLength', 'minLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minItems', 'maxItems', 'format', '$schema', 'additionalProperties']);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) if (!drop.has(k)) out[k] = simplifySchema(v);
+  return out;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -119,12 +137,11 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
   const key = Deno.env.get('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'ai_not_configured', 'Falta GEMINI_API_KEY en los secrets de Supabase.');
   const models = await geminiModels(key);
-  const jsonSchema = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any' });
-  delete (jsonSchema as Record<string, unknown>).$schema;
+  const jsonSchema = simplifySchema(z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any' }));
 
   // Sin "pensamiento" la rutina sale en ~10-20 s en vez de 60-90 s; para este JSON estructurado no aporta.
   const thinking = (model: string) =>
-    /^gemini-2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : /^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
+    /^gemini-2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : /^gemini-(\d|flash)/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
 
   const send = (model: string, withSchema: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -138,7 +155,7 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
           ...(withSchema ? { responseJsonSchema: jsonSchema } : {}),
           maxOutputTokens,
           temperature: 0.6,
-          ...(withSchema ? thinking(model) : {}),
+          ...thinking(model),
         },
       }),
       signal: AbortSignal.timeout(Math.max(5_000, Math.min(55_000, deadline - Date.now()))),
@@ -152,7 +169,10 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
     try {
       res = await send(model, true);
       // Si el modelo no acepta el schema (400), se reintenta solo con JSON: Zod valida igual después.
-      if (res.status === 400) res = await send(model, false);
+      if (res.status === 400) {
+        tried.push(`${model}:400-schema`);
+        res = await send(model, false);
+      }
     } catch {
       lastStatus = 504; // timeout o red: probar el siguiente modelo
       tried.push(`${model}:timeout`);
@@ -172,7 +192,13 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
       if (i < models.length - 1) await sleep(800);
       continue;
     }
-    if (!res.ok) throw new HttpError(502, 'ai_upstream', `Gemini (${model}) respondió HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) {
+      // 400 u otro error del modelo: se anota y se prueba el siguiente.
+      lastStatus = res.status;
+      tried.push(`${model}:${res.status}`);
+      console.warn(`Gemini ${model} respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      continue;
+    }
 
     const body = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
@@ -190,7 +216,7 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
   }
   const detail = tried.length ? ` [${tried.join(', ')}]` : '';
   if (lastStatus === 429) throw new HttpError(429, 'ai_rate_limited', `Alcanzaste el límite gratuito de Gemini por minuto. Espera un minuto e intenta de nuevo.${detail}`);
-  throw new HttpError(503, 'ai_unavailable', `Gemini no respondió a tiempo. Intenta de nuevo en unos minutos.${detail}`);
+  throw new HttpError(503, 'ai_unavailable', `La IA no está disponible en este momento. Intenta de nuevo en unos minutos.${detail}`);
 }
 
 // ------------------------------------------------------------------ Anthropic (SDK oficial)
