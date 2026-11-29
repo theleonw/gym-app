@@ -15,6 +15,7 @@ import { fmtVolume } from '@/shared/lib/format';
 import { RECORD_LABELS, SET_TYPE_LABELS } from '@/shared/lib/labels';
 import { useNow } from '@/shared/lib/useNow';
 import { Badge, Button, Card, ChipGroup, cn, EmptyState, FullScreenLoader, Icon, IconButton, Page, Sheet, TextArea, useConfirm, useToast } from '@/shared/ui';
+import { Burst } from '@/shared/motion';
 import { RestTimerBar } from './RestTimerBar';
 import { SetRow } from './SetRow';
 import { useWorkout } from './store';
@@ -93,6 +94,7 @@ function Player({ settings }: { settings: UserSettings }) {
   const [setMenu, setSetMenu] = useState<WorkoutSet | null>(null);
   const [exMenu, setExMenu] = useState(false);
   const [showMedia, setShowMedia] = useState(false);
+  const [burst, setBurst] = useState(0);
 
   useEffect(() => {
     if (!settings.keep_screen_awake) return undefined;
@@ -123,6 +125,7 @@ function Player({ settings }: { settings: UserSettings }) {
     }
     if (!s.is_completed) {
       void haptics.setCompleted();
+      if (r.prs.length) setBurst((b) => b + 1);
       if (r.prs.length) toast.success(`🏆 ¡Récord! ${r.prs.map((k) => RECORD_LABELS[k as keyof typeof RECORD_LABELS]).join(' · ')}`);
     }
   };
@@ -132,7 +135,8 @@ function Player({ settings }: { settings: UserSettings }) {
 
   return (
     <div className="mx-auto min-h-dvh max-w-xl pb-44">
-      <header className="safe-top sticky top-0 z-20 border-b border-border bg-bg/95 px-3 pb-2 backdrop-blur">
+      <Burst fire={burst} />
+      <header className="safe-top glass sticky top-0 z-20 border-b border-white/5 px-3 pb-2">
         <div className="flex items-center gap-2 pt-2">
           <Link to="/" aria-label="Salir del player (el entreno sigue)" className="flex h-11 w-11 items-center justify-center rounded-full active:bg-surface-2">
             <Icon name="chevronDown" />
