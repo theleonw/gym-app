@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { LogoMark } from '@/shared/brand/Logo';
 
-const LETTERS = 'IRONPATH'.split('');
+const LETTERS = 'IronPath'.split('');
 
 /** Intro animada al abrir la app (una vez por arranque). */
 export function Splash({ onDone }: { onDone: () => void }) {
@@ -35,7 +35,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
               transition={{ delay: 1.05, duration: 0.9, ease: 'easeOut' }}
             />
           </div>
-          <div className="relative mt-7 flex text-3xl font-black tracking-[0.22em]">
+          <div className="relative mt-7 flex text-4xl font-extrabold tracking-tight">
             {LETTERS.map((l, i) => (
               <motion.span
                 key={i}

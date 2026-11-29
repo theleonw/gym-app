@@ -217,7 +217,7 @@ function TemplatesSheet({ open, onClose, onCreated }: { open: boolean; onClose: 
     onError: (e) => toast.error(e),
   });
   return (
-    <Sheet open={open} onClose={onClose} title="Plantillas IRONPATH">
+    <Sheet open={open} onClose={onClose} title="Plantillas IronPath">
       <p className="mb-3 text-sm text-muted">Programas probados. Se crea una copia tuya que puedes editar: cambia ejercicios, series o días cuando quieras.</p>
       <Stagger className="space-y-2">
         {ROUTINE_TEMPLATES.map((t) => (

@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { useId } from 'react';
 import { cn } from '@/shared/ui/cn';
 
-export const APP_NAME = 'IRONPATH';
+export const APP_NAME = 'IronPath';
 
 /** Monograma: un camino ascendente (la progresión) dentro de un bloque de hierro al rojo. */
 export function LogoMark({ size = 56, animate = false, className }: { size?: number; animate?: boolean; className?: string }) {
@@ -44,8 +44,8 @@ export function LogoMark({ size = 56, animate = false, className }: { size?: num
 
 export function Wordmark({ className }: { className?: string }) {
   return (
-    <span className={cn('font-black tracking-[0.18em]', className)}>
-      IRON<span className="text-ember">PATH</span>
+    <span className={cn('font-extrabold tracking-tight', className)}>
+      Iron<span className="text-ember">Path</span>
     </span>
   );
 }
