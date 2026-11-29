@@ -155,13 +155,17 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
   const thinking = (model: string) =>
     /^gemini-2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : /^gemini-(\d|flash)/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
 
+  // Medido: con responseJsonSchema la decodificación restringida tarda >40 s; en modo JSON libre ~13 s.
+  // Por eso la forma va como texto en el prompt y Zod valida (con reintento y feedback si falla).
+  const shapedPrompt = `${prompt}\n\nResponde SOLO con un objeto JSON que cumpla este JSON Schema (incluye todas las propiedades "required"):\n${JSON.stringify(jsonSchema)}`;
+
   const send = (model: string, withSchema: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        contents: [{ role: 'user', parts: [{ text: withSchema ? prompt : shapedPrompt }] }],
         generationConfig: {
           responseMimeType: 'application/json',
           ...(withSchema ? { responseJsonSchema: jsonSchema } : {}),
@@ -179,12 +183,7 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
     if (Date.now() > deadline - 20_000) break;
     let res: Response;
     try {
-      res = await send(model, true);
-      // Si el modelo no acepta el schema (400), se reintenta solo con JSON: Zod valida igual después.
-      if (res.status === 400) {
-        tried.push(`${model}:400-schema`);
-        res = await send(model, false);
-      }
+      res = await send(model, false);
     } catch {
       lastStatus = 504; // timeout o red: probar el siguiente modelo
       tried.push(`${model}:timeout`);

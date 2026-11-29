@@ -24,10 +24,10 @@ export const llmDaySchema = z.object({
 });
 
 export const llmRoutineSchema = z.object({
-  name: z.string().min(1).max(80),
-  description: z.string().max(800),
-  rationale: z.string().max(1500),
-  weekly_volume_notes: z.string().max(800),
+  name: z.string().min(1).max(80).default('Rutina IronPath'),
+  description: z.string().max(800).default(''),
+  rationale: z.string().max(1500).default(''),
+  weekly_volume_notes: z.string().max(800).default(''),
   days: z.array(llmDaySchema).min(1).max(7),
 });
 export type LlmRoutine = z.infer<typeof llmRoutineSchema>;
