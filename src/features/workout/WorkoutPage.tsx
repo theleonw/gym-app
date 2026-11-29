@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { qk, useActiveRoutine, useExerciseMap, useMuscleNames, useProfile } from '@/data/queries';
@@ -15,11 +15,14 @@ import { fmtVolume } from '@/shared/lib/format';
 import { RECORD_LABELS, SET_TYPE_LABELS } from '@/shared/lib/labels';
 import { useNow } from '@/shared/lib/useNow';
 import { Badge, Button, Card, ChipGroup, cn, EmptyState, FullScreenLoader, Icon, IconButton, Page, Sheet, TextArea, useConfirm, useToast } from '@/shared/ui';
+import { Burst } from '@/shared/motion';
+import { PlateSheet } from './PlateSheet';
 import { RestTimerBar } from './RestTimerBar';
 import { SetRow } from './SetRow';
 import { useWorkout } from './store';
 import { SwapSheet } from './SwapSheet';
 import { useStartWorkout } from './useStartWorkout';
+import { workoutsRepo } from '@/data/repositories/workouts.repo';
 
 export function WorkoutPage() {
   const workout = useWorkout((s) => s.workout);
@@ -32,7 +35,8 @@ export function WorkoutPage() {
 function StartPanel() {
   const routine = useActiveRoutine();
   const { start, starting, ready } = useStartWorkout();
-  const [picker, setPicker] = useState(false);
+  const lastSession = useQuery({ queryKey: [...qk.history, 'last-session'], queryFn: () => workoutsRepo.history(1) });
+  const last = lastSession.data?.[0];
   return (
     <Page title="Entrenar">
       {routine.data ? (
@@ -64,18 +68,16 @@ function StartPanel() {
           }
         />
       )}
-      <Button variant="outline" size="lg" block className="mt-4" disabled={!ready} onClick={() => setPicker(true)} icon={<Icon name="plus" />}>
-        Entreno libre
-      </Button>
-      <ExercisePicker
-        open={picker}
-        title="Primer ejercicio"
-        onClose={() => setPicker(false)}
-        onPick={(e) => {
-          setPicker(false);
-          void start({ exercises: [e], name: 'Entreno libre' });
-        }}
-      />
+      <div className="mt-4 grid grid-cols-1 gap-2">
+        {last && (
+          <Button variant="secondary" size="lg" block disabled={!ready} loading={starting} onClick={() => void start({ repeatSessionId: last.id })} icon={<Icon name="refresh" />}>
+            Repetir: {last.name}
+          </Button>
+        )}
+        <Button variant="outline" size="lg" block disabled={!ready} loading={starting} onClick={() => void start({ exercises: [], name: 'Entreno libre' })} icon={<Icon name="plus" />}>
+          Entreno libre
+        </Button>
+      </div>
     </Page>
   );
 }
@@ -88,11 +90,13 @@ function Player({ settings }: { settings: UserSettings }) {
   const toast = useToast();
   const now = useNow(1000);
   const [swap, setSwap] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(() => w.exercises.length === 0);
   const [finishing, setFinishing] = useState(false);
   const [setMenu, setSetMenu] = useState<WorkoutSet | null>(null);
   const [exMenu, setExMenu] = useState(false);
   const [showMedia, setShowMedia] = useState(false);
+  const [burst, setBurst] = useState(0);
+  const [plates, setPlates] = useState(false);
 
   useEffect(() => {
     if (!settings.keep_screen_awake) return undefined;
@@ -123,6 +127,7 @@ function Player({ settings }: { settings: UserSettings }) {
     }
     if (!s.is_completed) {
       void haptics.setCompleted();
+      if (r.prs.length) setBurst((b) => b + 1);
       if (r.prs.length) toast.success(`🏆 ¡Récord! ${r.prs.map((k) => RECORD_LABELS[k as keyof typeof RECORD_LABELS]).join(' · ')}`);
     }
   };
@@ -132,7 +137,8 @@ function Player({ settings }: { settings: UserSettings }) {
 
   return (
     <div className="mx-auto min-h-dvh max-w-xl pb-44">
-      <header className="safe-top sticky top-0 z-20 border-b border-border bg-bg/95 px-3 pb-2 backdrop-blur">
+      <Burst fire={burst} />
+      <header className="safe-top glass sticky top-0 z-20 border-b border-white/5 px-3 pb-2">
         <div className="flex items-center gap-2 pt-2">
           <Link to="/" aria-label="Salir del player (el entreno sigue)" className="flex h-11 w-11 items-center justify-center rounded-full active:bg-surface-2">
             <Icon name="chevronDown" />
@@ -172,6 +178,7 @@ function Player({ settings }: { settings: UserSettings }) {
                 className={cn('flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-semibold', i === idx ? 'bg-accent text-black' : done ? 'bg-success/15 text-success' : 'bg-surface-2 text-muted')}
               >
                 {done && <Icon name="check" size={14} />}
+                {e.we.superset_group !== null && <span className="rounded bg-black/25 px-1 text-[10px]">S{e.we.superset_group}</span>}
                 {i + 1}. {e.info.name_es.split(' ').slice(0, 2).join(' ')}
               </button>
             );
@@ -200,10 +207,25 @@ function Player({ settings }: { settings: UserSettings }) {
                 {ex.rx.target_rir !== null ? ` · RIR ${ex.rx.target_rir}` : ''} · {formatDuration(ex.we.rest_seconds ?? ex.rx.rest_seconds)} descanso
               </p>
             </div>
+            {ex.info.equipment.some((q) => q === 'barbell' || q === 'ez_bar' || q === 'trap_bar') && (
+              <IconButton label="Calculadora de discos" onClick={() => setPlates(true)} className="bg-surface-2 text-xs font-black">
+                kg
+              </IconButton>
+            )}
             <IconButton label="Opciones del ejercicio" onClick={() => setExMenu(true)}>
               <Icon name="menu" />
             </IconButton>
           </div>
+          {ex.we.superset_group !== null && (
+            <p className="mt-2 rounded-xl bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent">
+              Superserie S{ex.we.superset_group}:{' '}
+              {w.exercises
+                .filter((x) => x.we.superset_group === ex.we.superset_group)
+                .map((x) => x.info.name_es)
+                .join(' + ')}
+              . Alterna sin descanso; descansas al terminar la ronda.
+            </p>
+          )}
 
           {showMedia && (ex.info.media_gif_url || ex.info.media_image_url) && (
             <img src={ex.info.media_gif_url ?? ex.info.media_image_url ?? ''} alt="" className="mt-3 max-h-60 w-full rounded-2xl bg-white object-contain" />
@@ -321,6 +343,12 @@ function Player({ settings }: { settings: UserSettings }) {
           note={ex.we.notes ?? ''}
           detailHref={full ? `/exercises/${full.id}` : null}
           onSaveNote={(n) => store.setExerciseNote(idx, n)}
+          superset={idx < w.exercises.length - 1 ? (ex.we.superset_group !== null && ex.we.superset_group === w.exercises[idx + 1]!.we.superset_group ? 'linked' : 'can-link') : 'none'}
+          nextName={w.exercises[idx + 1]?.info.name_es ?? null}
+          onSuperset={() => {
+            store.toggleSupersetWithNext(idx);
+            setExMenu(false);
+          }}
           onRest={(sec) => {
             store.startRest(sec, ex.info.name_es, settings.timer_sound_enabled);
             setExMenu(false);
@@ -332,6 +360,7 @@ function Player({ settings }: { settings: UserSettings }) {
         />
       )}
       <FinishSheet open={finishing} onClose={() => setFinishing(false)} />
+      <PlateSheet open={plates} onClose={() => setPlates(false)} initialKg={ex?.sets.find((x) => !x.is_completed && x.set_type !== 'warmup')?.weight_kg ?? ex?.sets[0]?.weight_kg ?? 60} />
     </div>
   );
 }
@@ -353,7 +382,7 @@ function SetMenuSheet({ set, onClose, onType, onDelete }: { set: WorkoutSet | nu
   );
 }
 
-function ExerciseMenuSheet({ open, onClose, note, onSaveNote, onRemove, onRest, detailHref }: { open: boolean; onClose: () => void; note: string; onSaveNote: (n: string) => void; onRemove: () => void; onRest: (s: number) => void; detailHref: string | null }) {
+function ExerciseMenuSheet({ open, onClose, note, onSaveNote, onRemove, onRest, detailHref, superset, nextName, onSuperset }: { open: boolean; onClose: () => void; note: string; onSaveNote: (n: string) => void; onRemove: () => void; onRest: (s: number) => void; detailHref: string | null; superset: 'linked' | 'can-link' | 'none'; nextName: string | null; onSuperset: () => void }) {
   const [text, setText] = useState(note);
   const confirm = useConfirm();
   useEffect(() => {
@@ -362,6 +391,11 @@ function ExerciseMenuSheet({ open, onClose, note, onSaveNote, onRemove, onRest, 
   return (
     <Sheet open={open} onClose={onClose} title="Ejercicio">
       <TextArea label="Nota de hoy" rows={2} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== note && onSaveNote(text)} placeholder="Asiento en 4, agarre neutro…" />
+      {superset !== 'none' && (
+        <Button variant={superset === 'linked' ? 'outline' : 'secondary'} block className="mt-4" icon={<Icon name="swap" size={20} />} onClick={onSuperset}>
+          {superset === 'linked' ? `Separar de ${nextName}` : `Superserie con ${nextName}`}
+        </Button>
+      )}
       <p className="mb-2 mt-4 text-sm font-medium text-muted">Descanso manual</p>
       <div className="grid grid-cols-4 gap-2">
         {[60, 90, 120, 180].map((s) => (
@@ -394,6 +428,14 @@ function ExerciseMenuSheet({ open, onClose, note, onSaveNote, onRemove, onRest, 
   );
 }
 
+const MOODS = [
+  { emoji: '😫', label: 'Agotado' },
+  { emoji: '😐', label: 'Normal' },
+  { emoji: '🙂', label: 'Bien' },
+  { emoji: '💪', label: 'Fuerte' },
+  { emoji: '🔥', label: 'Brutal' },
+];
+
 function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const w = useWorkout((s) => s.workout);
   const { finish, discard } = useWorkout.getState();
@@ -403,6 +445,7 @@ function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   const confirm = useConfirm();
   const [rpe, setRpe] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
+  const [mood, setMood] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!w) return null;
   const sets = w.exercises.flatMap((e) => e.sets);
@@ -422,7 +465,8 @@ function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
     setBusy(true);
     try {
       const id = w!.session.id;
-      const summary = await finish({ rpe, notes: notes || null });
+      const fullNotes = [mood ? `Sensación: ${mood}` : null, notes.trim() || null].filter(Boolean).join(' · ');
+      const summary = await finish({ rpe, notes: fullNotes || null });
       invalidate();
       navigate(`/workout/summary/${id}`, { replace: true, state: { summary } });
     } catch (e) {
@@ -458,6 +502,20 @@ function FinishSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
       <p className="text-sm text-muted">
         {done} series completadas{pending ? ` · ${pending} pendientes` : ''}
       </p>
+      <p className="mb-2 mt-4 text-sm font-medium text-muted">¿Cómo te sentiste?</p>
+      <div className="grid grid-cols-5 gap-1.5">
+        {MOODS.map((m) => (
+          <button
+            key={m.label}
+            type="button"
+            onClick={() => setMood(mood === `${m.emoji} ${m.label}` ? null : `${m.emoji} ${m.label}`)}
+            className={cn('pressable flex flex-col items-center gap-0.5 rounded-2xl py-2 text-[11px] font-semibold', mood === `${m.emoji} ${m.label}` ? 'bg-ember text-black' : 'bg-surface-2 text-muted')}
+          >
+            <span className="text-2xl">{m.emoji}</span>
+            {m.label}
+          </button>
+        ))}
+      </div>
       <p className="mb-2 mt-4 text-sm font-medium text-muted">¿Qué tan duro fue? (RPE de la sesión)</p>
       <ChipGroup options={Array.from({ length: 10 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))} value={rpe} onChange={(v) => setRpe(v as number)} />
       <TextArea className="mt-4" label="Notas" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Energía, sueño, molestias…" />

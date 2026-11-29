@@ -8,7 +8,7 @@ export function Page({ title, back, actions, children, className, subtitle }: { 
   return (
     <div className={cn('mx-auto w-full max-w-xl px-4 pb-28', className)}>
       {(title || back || actions) && (
-        <header className="safe-top sticky top-0 z-20 -mx-4 mb-2 flex items-center gap-2 bg-bg/95 px-4 py-3 backdrop-blur">
+        <header className="safe-top sticky top-0 z-20 -mx-4 mb-2 flex items-center gap-2 glass px-4 py-3">
           {back && (
             <button
               type="button"
@@ -20,7 +20,7 @@ export function Page({ title, back, actions, children, className, subtitle }: { 
             </button>
           )}
           <div className="min-w-0 flex-1">
-            {title && <h1 className="truncate text-2xl font-bold">{title}</h1>}
+            {title && <h1 className="truncate text-2xl font-extrabold tracking-tight">{title}</h1>}
             {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
           </div>
           {actions}

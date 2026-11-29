@@ -51,7 +51,7 @@ export const generateInputSchema = z.object({
   notes: z.string().max(1000).optional(),
   days_per_week: z.number().int().min(1).max(7).optional(),
   session_minutes: z.number().int().min(20).max(180).optional(),
-  focus_muscles: z.array(z.string()).max(6).optional(),
+  focus_muscles: z.array(z.string()).max(25).optional(),
   split_preference: z.string().max(100).optional(),
 });
 
@@ -60,7 +60,7 @@ export const adaptInputSchema = z.object({
   routine_id: z.uuid(),
   reason: z.enum(['fatigue', 'less_time', 'lagging_muscle', 'new_mesocycle', 'injury', 'custom']),
   notes: z.string().max(1000).optional(),
-  focus_muscles: z.array(z.string()).max(6).optional(),
+  focus_muscles: z.array(z.string()).max(25).optional(),
   available_minutes: z.number().int().min(20).max(180).optional(),
 });
 

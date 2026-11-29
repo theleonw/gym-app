@@ -90,4 +90,40 @@ describe('workout store', () => {
     expect(summary.working_sets).toBe(1);
     expect(useWorkout.getState().workout).toBeNull();
   });
+
+  it('superserie: alterna sin descanso y descansa al cerrar la ronda', async () => {
+    const row: ExerciseFull = { ...bench, id: 'ex-row', slug: 'row', name_es: 'Remo' };
+    const rx = { target_sets: 2, warmup_sets: 0, rep_min: 8, rep_max: 10, target_rir: null, rest_seconds: 90, notes: null };
+    await useWorkout.getState().start({
+      name: 'Torso',
+      routineId: null,
+      dayId: null,
+      items: [
+        { exercise: bench, rx, routine_exercise_id: null, superset_group: null },
+        { exercise: row, rx, routine_exercise_id: null, superset_group: null },
+      ],
+      settings,
+      bodyweightKg: null,
+    });
+    useWorkout.getState().toggleSupersetWithNext(0);
+    let w = useWorkout.getState().workout!;
+    expect(w.exercises[0]!.we.superset_group).toBe(1);
+    expect(w.exercises[1]!.we.superset_group).toBe(1);
+
+    useWorkout.getState().toggleSet(0, w.exercises[0]!.sets[0]!.id, settings);
+    w = useWorkout.getState().workout!;
+    expect(w.currentIndex).toBe(1);
+    expect(w.timer.endsAt).toBeNull();
+
+    useWorkout.getState().toggleSet(1, w.exercises[1]!.sets[0]!.id, settings);
+    w = useWorkout.getState().workout!;
+    expect(w.currentIndex).toBe(0);
+    expect(w.timer.endsAt).not.toBeNull();
+    expect(w.timer.label).toBe('Superserie');
+
+    useWorkout.getState().toggleSupersetWithNext(0);
+    w = useWorkout.getState().workout!;
+    expect(w.exercises[0]!.we.superset_group).toBeNull();
+    expect(w.exercises[1]!.we.superset_group).toBeNull();
+  });
 });

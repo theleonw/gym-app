@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from './cn';
 
 export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-3xl bg-surface p-4', className)} {...rest} />;
+  return <div className={cn('card-sheen rounded-3xl bg-surface p-4', className)} {...rest} />;
 }
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -18,7 +18,7 @@ export function Stat({ label, value, sub, accent }: { label: string; value: Reac
   return (
     <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-2 p-3">
       <span className="text-xs uppercase tracking-wide text-muted">{label}</span>
-      <span className={cn('tabular text-2xl font-bold', accent && 'text-accent')}>{value}</span>
+      <span className={cn('tabular text-2xl font-bold', accent && 'text-ember')}>{value}</span>
       {sub && <span className="text-xs text-muted">{sub}</span>}
     </div>
   );
@@ -39,7 +39,7 @@ export function ProgressBar({ value, max, className }: { value: number; max: num
   const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
     <div className={cn('h-3 w-full overflow-hidden rounded-full bg-surface-2', className)} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn('h-full rounded-full transition-all', pct >= 100 ? 'bg-success' : 'bg-accent')} style={{ width: `${pct}%` }} />
+      <div className={cn('h-full rounded-full transition-[width] duration-700 ease-out', pct >= 100 ? 'bg-success' : 'bg-ember')} style={{ width: `${pct}%` }} />
     </div>
   );
 }

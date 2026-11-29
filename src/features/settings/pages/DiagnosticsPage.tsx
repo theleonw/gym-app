@@ -73,7 +73,7 @@ export function DiagnosticsPage() {
     const state = await ensureNotificationPermission();
     setPermission(state);
     if (state !== 'granted') {
-      setMessage('Permiso de notificaciones denegado. Actívalo en Ajustes de Android → Apps → FORJA.');
+      setMessage('Permiso de notificaciones denegado. Actívalo en Ajustes de Android → Apps → IRONPATH.');
       return;
     }
     await scheduleRestFinished(new Date(Date.now() + 5000), 'Prueba de temporizador');
@@ -84,7 +84,7 @@ export function DiagnosticsPage() {
     <main className="safe-top mx-auto flex min-h-full max-w-lg flex-col gap-6 p-5 pb-28">
       <header>
         <h1 className="text-3xl font-bold">Diagnóstico</h1>
-        <p className="text-muted">FORJA v{env.VITE_APP_VERSION} · {env.VITE_BUILD_SHA.slice(0, 7)}</p>
+        <p className="text-muted">IRONPATH v{env.VITE_APP_VERSION} · {env.VITE_BUILD_SHA.slice(0, 7)}</p>
       </header>
 
       <section className="rounded-2xl bg-surface px-4">

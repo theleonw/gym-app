@@ -81,7 +81,7 @@ export function SettingsPage() {
         Cerrar sesión
       </Button>
       <p className="mt-4 text-center text-xs text-muted">
-        FORJA v{env.VITE_APP_VERSION} · {env.VITE_BUILD_SHA.slice(0, 7)}
+        IRONPATH v{env.VITE_APP_VERSION} · {env.VITE_BUILD_SHA.slice(0, 7)}
       </p>
     </Page>
   );

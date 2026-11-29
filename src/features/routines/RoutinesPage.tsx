@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { qk, useFeature, useRoutines } from '@/data/queries';
+import { qk, useCatalog, useFeature, useRoutines } from '@/data/queries';
+import { Stagger, StaggerItem } from '@/shared/motion';
+import { ROUTINE_TEMPLATES, templatePayload, type RoutineTemplate } from './templates';
 import { routinesRepo } from '@/data/repositories/routines.repo';
 import type { Routine } from '@/data/types';
 import { formatDay } from '@/shared/lib/dates';
@@ -18,6 +20,7 @@ export function RoutinesPage() {
   const saved = useFeature('saved_routines');
   const [menu, setMenu] = useState<Routine | null>(null);
   const [creating, setCreating] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: qk.routines });
@@ -54,14 +57,17 @@ export function RoutinesPage() {
         </Link>
       }
     >
-      <div className="grid grid-cols-2 gap-2">
-        <Link to="/routines/generate">
-          <Button block size="lg" icon={<Icon name="sparkles" />}>
-            Generar con IA
-          </Button>
-        </Link>
+      <Link to="/routines/generate">
+        <Button block size="lg" icon={<Icon name="sparkles" />}>
+          Generar con IA
+        </Button>
+      </Link>
+      <div className="mt-2 grid grid-cols-2 gap-2">
         <Button variant="secondary" size="lg" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
           Crear manual
+        </Button>
+        <Button variant="secondary" size="lg" icon={<Icon name="star" />} onClick={() => setBrowsing(true)}>
+          Plantillas
         </Button>
       </div>
       {saved.entitlement?.quota_limit != null && (
@@ -139,6 +145,7 @@ export function RoutinesPage() {
           </div>
         )}
       </Sheet>
+      <TemplatesSheet open={browsing} onClose={() => setBrowsing(false)} onCreated={(id) => { refresh(); void qc.invalidateQueries({ queryKey: qk.activeRoutine }); navigate(`/routines/${id}`); }} />
       <NewRoutineSheet open={creating} onClose={() => setCreating(false)} onCreated={(id) => { refresh(); navigate(`/routines/${id}`); }} />
     </Page>
   );
@@ -190,6 +197,57 @@ function NewRoutineSheet({ open, onClose, onCreated }: { open: boolean; onClose:
         <Input label="Nombre" value={name} onChange={(e) => setName(e.target.value)} />
         <NumberStepper label="Días" value={days} onChange={setDays} min={1} max={7} />
       </div>
+    </Sheet>
+  );
+}
+
+function TemplatesSheet({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
+  const catalog = useCatalog();
+  const toast = useToast();
+  const m = useMutation({
+    mutationFn: (t: RoutineTemplate) => {
+      const bySlug = new Map((catalog.data?.exercises ?? []).filter((e) => e.owner_id === null).map((e) => [e.slug, e]));
+      return routinesRepo.save(templatePayload(t, bySlug));
+    },
+    onSuccess: (id) => {
+      toast.success('Rutina creada y activada');
+      onClose();
+      onCreated(id);
+    },
+    onError: (e) => toast.error(e),
+  });
+  return (
+    <Sheet open={open} onClose={onClose} title="Plantillas IRONPATH">
+      <p className="mb-3 text-sm text-muted">Programas probados. Se crea una copia tuya que puedes editar: cambia ejercicios, series o días cuando quieras.</p>
+      <Stagger className="space-y-2">
+        {ROUTINE_TEMPLATES.map((t) => (
+          <StaggerItem key={t.key}>
+            <Card className="relative overflow-hidden">
+              <div aria-hidden className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-accent/15 blur-2xl" />
+              <div className="relative flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-lg font-extrabold">{t.name}</p>
+                  <p className="text-xs text-muted">
+                    {t.daysPerWeek} días · {t.level}
+                  </p>
+                </div>
+                <Badge tone="accent">{t.days.length} sesiones</Badge>
+              </div>
+              <p className="relative mt-2 text-sm text-muted">{t.tagline}</p>
+              <p className="relative mt-2 text-xs text-muted">{t.days.map((d) => d.name).join(' · ')}</p>
+              <Button
+                block
+                className="relative mt-3"
+                loading={m.isPending && m.variables?.key === t.key}
+                disabled={!catalog.data || m.isPending}
+                onClick={() => m.mutate(t)}
+              >
+                Usar esta plantilla
+              </Button>
+            </Card>
+          </StaggerItem>
+        ))}
+      </Stagger>
     </Sheet>
   );
 }

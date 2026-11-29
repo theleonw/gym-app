@@ -6,8 +6,8 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
 type Size = 'sm' | 'md' | 'lg' | 'xl';
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-black active:bg-accent-strong',
-  secondary: 'bg-surface-2 text-text active:bg-border',
+  primary: 'bg-ember text-black shadow-[0_8px_24px_-8px_rgb(255_106_43/0.6)]',
+  secondary: 'bg-surface-2 text-text card-sheen active:bg-surface-3',
   ghost: 'bg-transparent text-text active:bg-surface-2',
   danger: 'bg-danger/15 text-danger active:bg-danger/25',
   outline: 'border border-border bg-transparent text-text active:bg-surface-2',
@@ -33,7 +33,7 @@ export function Button({ variant = 'primary', size = 'md', loading, icon, block,
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex select-none items-center justify-center gap-2 font-semibold transition-transform active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100',
+        'pressable inline-flex select-none items-center justify-center gap-2 font-semibold disabled:opacity-40',
         variants[variant],
         sizes[size],
         block && 'w-full',
@@ -53,7 +53,7 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
       type="button"
       aria-label={label}
       title={label}
-      className={cn('inline-flex h-11 w-11 items-center justify-center rounded-full text-text active:bg-surface-2 disabled:opacity-40', className)}
+      className={cn('pressable inline-flex h-11 w-11 items-center justify-center rounded-full text-text active:bg-surface-2 disabled:opacity-40', className)}
       {...rest}
     >
       {children}

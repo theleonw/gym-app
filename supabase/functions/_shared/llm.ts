@@ -36,6 +36,8 @@ export async function generateJson<S extends z.ZodType>(opts: {
 }): Promise<LlmResult<z.infer<S>>> {
   const provider = resolveProvider();
   const started = Date.now();
+  // Las Edge Functions se cortan a ~150 s: todo (reintentos incluidos) debe terminar antes.
+  const deadline = started + 135_000;
   const maxAttempts = opts.maxAttempts ?? 3;
   let feedback = '';
   let inTok = 0;
@@ -43,13 +45,14 @@ export async function generateJson<S extends z.ZodType>(opts: {
   let model = '';
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (attempt > 1 && Date.now() > deadline - 30_000) break;
     const prompt = feedback
       ? `${opts.prompt}\n\nTu respuesta anterior no pasó la validación. Corrige estos errores y devuelve el JSON completo:\n${feedback}`
       : opts.prompt;
     let raw: unknown;
     try {
       if (provider === 'gemini') {
-        const r = await callGemini(opts.system, prompt, opts.schema, opts.maxOutputTokens ?? 16000);
+        const r = await callGemini(opts.system, prompt, opts.schema, opts.maxOutputTokens ?? 24000, deadline);
         raw = r.data;
         model = r.model;
         inTok += r.inputTokens ?? 0;
@@ -62,7 +65,7 @@ export async function generateJson<S extends z.ZodType>(opts: {
         outTok += r.outputTokens ?? 0;
       }
     } catch (err) {
-      if (err instanceof HttpError && err.status < 500) throw err;
+      if (err instanceof HttpError && (err.status < 500 || err.code === 'ai_unavailable')) throw err;
       if (attempt === maxAttempts) throw err;
       feedback = '';
       continue;
@@ -77,35 +80,49 @@ export async function generateJson<S extends z.ZodType>(opts: {
 }
 
 // ------------------------------------------------------------------ Gemini (REST)
-let geminiModelCache: string | null = null;
+let geminiModelsCache: string[] | null = null;
 
-/** Usa GEMINI_MODEL si existe; si no, elige el modelo "flash" más reciente que soporte generateContent. */
-async function geminiModel(key: string): Promise<string> {
+/** Modelos estables preferidos, en orden. Si uno está saturado (503/429) se prueba el siguiente. */
+const GEMINI_PREFERRED = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
+/**
+ * Lista de modelos a probar: GEMINI_MODEL (si existe), los estables preferidos que la clave tenga disponibles
+ * y, al final, el "flash" más reciente (puede ser preview y saturarse más).
+ */
+async function geminiModels(key: string): Promise<string[]> {
   const configured = Deno.env.get('GEMINI_MODEL');
-  if (configured) return configured;
-  if (geminiModelCache) return geminiModelCache;
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
-  if (!res.ok) throw new HttpError(503, 'ai_not_configured', `No se pudo listar modelos de Gemini (HTTP ${res.status}). Revisa GEMINI_API_KEY.`);
-  const body = (await res.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
-  const candidates = (body.models ?? [])
-    .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
-    .map((m) => m.name.replace(/^models\//, ''))
-    .filter((n) => /^gemini-\d+(\.\d+)?-flash$/.test(n));
-  candidates.sort((a, b) => parseFloat(b.split('-')[1] ?? '0') - parseFloat(a.split('-')[1] ?? '0'));
-  const pick = candidates[0] ?? (body.models ?? []).map((m) => m.name.replace(/^models\//, '')).find((n) => n.startsWith('gemini') && n.includes('flash'));
-  if (!pick) throw new HttpError(503, 'ai_not_configured', 'No hay un modelo Gemini disponible. Define GEMINI_MODEL en los secrets.');
-  geminiModelCache = pick;
-  return pick;
+  if (geminiModelsCache) return geminiModelsCache;
+  let available: string[] = [];
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(10_000) });
+    if (res.status === 400 || res.status === 401 || res.status === 403) throw new HttpError(503, 'ai_not_configured', 'GEMINI_API_KEY inválida.');
+    if (res.ok) {
+      const body = (await res.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
+      available = (body.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent')).map((m) => m.name.replace(/^models\//, ''));
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+  }
+  const latestFlash = available
+    .filter((n) => /^gemini-\d+(\.\d+)?-flash$/.test(n))
+    .sort((a, b) => parseFloat(b.split('-')[1] ?? '0') - parseFloat(a.split('-')[1] ?? '0'))[0];
+  const stable = available.length ? GEMINI_PREFERRED.filter((m) => available.includes(m)) : GEMINI_PREFERRED;
+  const list = [...new Set([configured, ...stable, latestFlash].filter((m): m is string => !!m))];
+  if (!list.length) throw new HttpError(503, 'ai_not_configured', 'No hay un modelo Gemini disponible. Define GEMINI_MODEL en los secrets.');
+  geminiModelsCache = list;
+  return list;
 }
 
-async function callGemini(system: string, prompt: string, schema: z.ZodType, maxOutputTokens: number) {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function callGemini(system: string, prompt: string, schema: z.ZodType, maxOutputTokens: number, deadline: number) {
   const key = Deno.env.get('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'ai_not_configured', 'Falta GEMINI_API_KEY en los secrets de Supabase.');
-  const model = await geminiModel(key);
+  const models = await geminiModels(key);
   const jsonSchema = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any' });
   delete (jsonSchema as Record<string, unknown>).$schema;
 
-  const send = (withSchema: boolean) =>
+  const send = (model: string, withSchema: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -119,29 +136,50 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
           temperature: 0.6,
         },
       }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(Math.max(5_000, Math.min(75_000, deadline - Date.now()))),
     });
 
-  let res = await send(true);
-  // Si el modelo no acepta el schema (400), se reintenta solo con JSON: Zod valida igual después.
-  if (res.status === 400) res = await send(false);
-  if (res.status === 429) throw new HttpError(429, 'ai_rate_limited', 'La IA está saturada. Intenta en un minuto.');
-  if (res.status === 401 || res.status === 403) throw new HttpError(503, 'ai_not_configured', 'GEMINI_API_KEY inválida.');
-  if (!res.ok) throw new HttpError(502, 'ai_upstream', `Gemini respondió HTTP ${res.status}`);
+  let lastStatus = 0;
+  for (const [i, model] of models.entries()) {
+    if (Date.now() > deadline - 20_000) break;
+    let res: Response;
+    try {
+      res = await send(model, true);
+      // Si el modelo no acepta el schema (400), se reintenta solo con JSON: Zod valida igual después.
+      if (res.status === 400) res = await send(model, false);
+    } catch {
+      lastStatus = 504; // timeout o red: probar el siguiente modelo
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) throw new HttpError(503, 'ai_not_configured', 'GEMINI_API_KEY inválida o sin permisos.');
+    if (res.status === 404) {
+      lastStatus = 404;
+      continue;
+    }
+    if (res.status === 429 || res.status >= 500) {
+      lastStatus = res.status;
+      console.warn(`Gemini ${model} respondió ${res.status}; probando el siguiente modelo`);
+      if (i < models.length - 1) await sleep(800);
+      continue;
+    }
+    if (!res.ok) throw new HttpError(502, 'ai_upstream', `Gemini (${model}) respondió HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
 
-  const body = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-  };
-  const cand = body.candidates?.[0];
-  if (cand?.finishReason === 'SAFETY') throw new HttpError(422, 'ai_refused', 'La IA rechazó la solicitud. Reformula las notas.');
-  const text = cand?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-  return {
-    data: parseJsonLoose(text),
-    model,
-    inputTokens: body.usageMetadata?.promptTokenCount ?? null,
-    outputTokens: body.usageMetadata?.candidatesTokenCount ?? null,
-  };
+    const body = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    };
+    const cand = body.candidates?.[0];
+    if (cand?.finishReason === 'SAFETY') throw new HttpError(422, 'ai_refused', 'La IA rechazó la solicitud. Reformula las notas.');
+    const text = cand?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? '').join('') ?? '';
+    return {
+      data: parseJsonLoose(text),
+      model,
+      inputTokens: body.usageMetadata?.promptTokenCount ?? null,
+      outputTokens: body.usageMetadata?.candidatesTokenCount ?? null,
+    };
+  }
+  if (lastStatus === 429) throw new HttpError(429, 'ai_rate_limited', 'Alcanzaste el límite gratuito de Gemini por minuto. Espera un minuto e intenta de nuevo.');
+  throw new HttpError(503, 'ai_unavailable', 'Los servidores de Gemini están saturados en este momento. Intenta de nuevo en unos minutos.');
 }
 
 // ------------------------------------------------------------------ Anthropic (SDK oficial)

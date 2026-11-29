@@ -26,7 +26,7 @@ export async function bootstrapNative(): Promise<void> {
 
   await Promise.allSettled([
     StatusBar.setStyle({ style: Style.Dark }),
-    StatusBar.setBackgroundColor({ color: '#0a0a0b' }),
+    StatusBar.setBackgroundColor({ color: '#08080b' }),
     setupNotificationChannels(),
   ]);
 
