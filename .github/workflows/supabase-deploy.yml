@@ -51,10 +51,42 @@ jobs:
           version: latest
 
       - name: Enlazar proyecto
-        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      # Los runners de GitHub no tienen IPv6: se usa el pooler de Supabase (IPv4, modo sesión, puerto 5432).
+      - name: URL de la base (pooler IPv4)
+        run: |
+          api="https://api.supabase.com/v1/projects/$PROJECT_REF"
+          auth="Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+          pw=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
+          echo "::add-mask::$pw"
+          candidates=()
+          if pool=$(curl -sf -H "$auth" "$api/config/database/pooler"); then
+            h=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_host // empty' <<<"$pool")
+            [[ -n "$h" ]] && candidates+=("$h") && echo "Pooler desde la API: $h"
+          else
+            echo "La API del pooler no respondió; pruebo por región."
+          fi
+          region=$(curl -sf -H "$auth" "$api" | jq -r '.region // empty' || true)
+          if [[ -n "$region" ]]; then
+            for shard in aws-0 aws-1 aws-2; do candidates+=("${shard}-${region}.pooler.supabase.com"); done
+          fi
+          [[ ${#candidates[@]} -gt 0 ]] || { echo "::error::No pude leer el proyecto con SUPABASE_ACCESS_TOKEN"; exit 1; }
+          for host in "${candidates[@]}"; do
+            url="postgresql://postgres.${PROJECT_REF}:${pw}@${host}:5432/postgres?sslmode=require"
+            echo "::add-mask::$url"
+            if PGCONNECT_TIMEOUT=10 psql "$url" -Atc 'select 1' >/dev/null 2>/tmp/pgerr; then
+              echo "Conectado por $host"
+              echo "DB_URL=$url" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "No conectó por $host: $(head -c 200 /tmp/pgerr)"
+          done
+          echo "::error::No se pudo conectar a la base. Revisa SUPABASE_DB_PASSWORD (Project Settings → Database → Reset password)."
+          exit 1
 
       - name: Aplicar migraciones
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all
+        run: supabase db push --remote="$DB_URL" --include-all --yes
 
       - name: Secrets de las Edge Functions
         env:
@@ -67,7 +99,7 @@ jobs:
           [[ -n "$ANTHROPIC_API_KEY" ]] && args+=("ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
           [[ -n "$RAPIDAPI_KEY" ]] && args+=("RAPIDAPI_KEY=$RAPIDAPI_KEY")
           if (( ${#args[@]} )); then
-            supabase secrets set --project-ref "$PROJECT_REF" "${args[@]}"
+            supabase secrets set --remote="$PROJECT_REF" --yes "${args[@]}"
           else
             echo "Sin claves de IA en GitHub: se usan las que ya estén en Supabase → Edge Functions → Secrets."
           fi
@@ -75,5 +107,5 @@ jobs:
       - name: Publicar Edge Functions
         run: |
           for fn in ai-routine ai-swap-exercise exercise-media; do
-            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --use-api
+            supabase functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes
           done
