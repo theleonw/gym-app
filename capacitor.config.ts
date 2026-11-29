@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.theleonw.gymrecomp',
-  appName: 'FORJA',
+  appName: 'IRONPATH',
   webDir: 'dist',
   android: {
     // Permite depurar el WebView desde chrome://inspect solo en builds debug.
@@ -16,20 +16,20 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 800,
+      launchShowDuration: 400,
       launchAutoHide: true,
-      backgroundColor: '#0a0a0b',
+      backgroundColor: '#08080b',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#0a0a0b',
+      backgroundColor: '#08080b',
       overlaysWebView: false,
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_timer',
-      iconColor: '#a3e635',
+      iconColor: '#ff6a2b',
     },
   },
 };

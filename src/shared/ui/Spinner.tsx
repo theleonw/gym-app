@@ -1,3 +1,5 @@
+import { motion } from 'motion/react';
+import { LogoMark } from '@/shared/brand/Logo';
 import { cn } from './cn';
 
 export function Spinner({ className }: { className?: string }) {
@@ -12,8 +14,10 @@ export function Spinner({ className }: { className?: string }) {
 export function FullScreenLoader({ label = 'Cargando…' }: { label?: string }) {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-muted">
-      <Spinner className="h-8 w-8 text-accent" />
-      <span>{label}</span>
+      <motion.div animate={{ scale: [1, 1.08, 1], opacity: [0.85, 1, 0.85] }} transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}>
+        <LogoMark size={52} />
+      </motion.div>
+      <span className="text-sm">{label}</span>
     </div>
   );
 }

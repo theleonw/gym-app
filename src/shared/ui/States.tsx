@@ -32,5 +32,5 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={`animate-pulse rounded-2xl bg-surface-2 ${className ?? 'h-20'}`} />;
+  return <div className={`animate-shimmer rounded-2xl bg-[linear-gradient(90deg,#1b1b22_0%,#262630_50%,#1b1b22_100%)] bg-[length:200%_100%] ${className ?? 'h-20'}`} />;
 }

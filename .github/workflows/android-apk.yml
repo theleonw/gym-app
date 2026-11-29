@@ -131,7 +131,7 @@ jobs:
           TYPE=${{ steps.type.outputs.build_type }}
           SRC=$(find android/app/build/outputs/apk/${TYPE} -name '*.apk' | head -n 1)
           if [[ -z "$SRC" ]]; then echo "::error::No se generó ningún APK"; exit 1; fi
-          OUT="forja-${{ steps.version.outputs.name }}-${TYPE}.apk"
+          OUT="ironpath-${{ steps.version.outputs.name }}-${TYPE}.apk"
           OUT="${OUT//+/-}"
           mkdir -p out && cp "$SRC" "out/${OUT}"
           echo "file=out/${OUT}" >> "$GITHUB_OUTPUT"
