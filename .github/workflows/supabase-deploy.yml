@@ -1,0 +1,72 @@
+name: Desplegar Supabase
+
+# Aplica las migraciones SQL y publica las Edge Functions en tu proyecto de Supabase.
+# Ejecútalo a mano desde Actions → "Desplegar Supabase" → Run workflow,
+# o automáticamente cuando cambie algo en supabase/ en main.
+#
+# Secrets necesarios (Settings → Secrets and variables → Actions):
+#   SUPABASE_ACCESS_TOKEN  → supabase.com/dashboard/account/tokens
+#   SUPABASE_PROJECT_REF   → el id del proyecto (la parte xxxx de https://xxxx.supabase.co)
+#   SUPABASE_DB_PASSWORD   → la contraseña de la base de datos que elegiste al crear el proyecto
+# Opcional: GEMINI_API_KEY (si lo pones aquí, el workflow lo copia a los secrets de las funciones)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['supabase/**']
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Verificar secrets
+        run: |
+          missing=0
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_REF; do
+            if [[ -z "${!v}" ]]; then echo "::error::Falta el secret ${v/PROJECT_REF/SUPABASE_PROJECT_REF}"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Enlazar proyecto
+        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Aplicar migraciones
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all
+
+      - name: Secrets de las Edge Functions
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: |
+          args=()
+          [[ -n "$GEMINI_API_KEY" ]] && args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
+          [[ -n "$ANTHROPIC_API_KEY" ]] && args+=("ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
+          [[ -n "$RAPIDAPI_KEY" ]] && args+=("RAPIDAPI_KEY=$RAPIDAPI_KEY")
+          if (( ${#args[@]} )); then
+            supabase secrets set --project-ref "$PROJECT_REF" "${args[@]}"
+          else
+            echo "Sin claves de IA en GitHub: se usan las que ya estén en Supabase → Edge Functions → Secrets."
+          fi
+
+      - name: Publicar Edge Functions
+        run: |
+          for fn in ai-routine ai-swap-exercise exercise-media; do
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --use-api
+          done

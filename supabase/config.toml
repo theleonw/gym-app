@@ -1,0 +1,14 @@
+# Configuración del CLI de Supabase (supabase link / db push / functions deploy).
+project_id = "gym-app"
+
+[db]
+major_version = 15
+
+[functions.ai-routine]
+verify_jwt = true
+
+[functions.ai-swap-exercise]
+verify_jwt = true
+
+[functions.exercise-media]
+verify_jwt = true

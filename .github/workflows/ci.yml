@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Typecheck, tests y build web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Valores ficticios: solo validan que el build web compila.
+      VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
+      VITE_SUPABASE_ANON_KEY: ci-placeholder-anon-key-0000000000
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+
+  database:
+    name: Migraciones SQL en Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v5
+      - name: Stub de Supabase (auth, storage, roles)
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/supabase_stub.sql
+      - name: Aplicar migraciones
+        run: for f in supabase/migrations/*.sql; do echo "== $f"; psql -q -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: Seed idempotente
+        run: psql -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129000500_catalog_seed.sql
+      - name: Pruebas de RLS y RPCs
+        run: psql -q -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_rpc.test.sql
