@@ -51,10 +51,33 @@ jobs:
           version: latest
 
       - name: Enlazar proyecto
-        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      # Los runners de GitHub no tienen IPv6: se usa el pooler de Supabase (IPv4, modo sesión, puerto 5432).
+      - name: URL de la base (pooler IPv4)
+        run: |
+          api="https://api.supabase.com/v1/projects/$PROJECT_REF"
+          auth="Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+          host=""; user=""
+          if pool=$(curl -sf -H "$auth" "$api/config/database/pooler"); then
+            host=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_host // empty' <<<"$pool")
+            user=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_user // empty' <<<"$pool")
+          fi
+          if [[ -z "$host" ]]; then
+            region=$(curl -sf -H "$auth" "$api" | jq -r '.region // empty')
+            [[ -n "$region" ]] || { echo "::error::No pude leer la región del proyecto con SUPABASE_ACCESS_TOKEN"; exit 1; }
+            host="aws-0-${region}.pooler.supabase.com"
+          fi
+          [[ -n "$user" ]] || user="postgres.${PROJECT_REF}"
+          pw=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
+          url="postgresql://${user}:${pw}@${host}:5432/postgres"
+          echo "::add-mask::$pw"
+          echo "::add-mask::$url"
+          echo "Pooler: $host"
+          echo "DB_URL=$url" >> "$GITHUB_ENV"
 
       - name: Aplicar migraciones
-        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --include-all
+        run: supabase db push --db-url "$DB_URL" --include-all
 
       - name: Secrets de las Edge Functions
         env:
