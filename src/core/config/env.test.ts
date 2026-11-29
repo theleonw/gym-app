@@ -13,7 +13,7 @@ describe('parseEnv', () => {
     if (r.ok) {
       expect(r.env.VITE_APP_ENV).toBe('development');
       expect(r.env.VITE_EXERCISE_PROVIDER).toBe('wger');
-      expect(r.env.VITE_AI_PROVIDER).toBe('anthropic');
+      expect(r.env.VITE_AI_PROVIDER).toBe('gemini');
       expect(r.env.VITE_SENTRY_DSN).toBeUndefined();
     }
   });
@@ -30,6 +30,11 @@ describe('parseEnv', () => {
       expect(r.issues.some((i) => i.includes('VITE_SUPABASE_URL'))).toBe(true);
       expect(r.issues.some((i) => i.includes('VITE_SUPABASE_ANON_KEY'))).toBe(true);
     }
+  });
+
+  it('acepta VITE_SUPABASE_PUBLISHABLE_KEY (Lovable Cloud) como clave anon', () => {
+    const r = parseEnv({ VITE_SUPABASE_URL: valid.VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY: valid.VITE_SUPABASE_ANON_KEY });
+    expect(r.ok).toBe(true);
   });
 
   it('rechaza valores de enum desconocidos', () => {

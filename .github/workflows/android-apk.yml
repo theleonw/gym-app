@@ -31,7 +31,7 @@ jobs:
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       VITE_APP_ENV: ${{ vars.VITE_APP_ENV || 'production' }}
       VITE_EXERCISE_PROVIDER: ${{ vars.VITE_EXERCISE_PROVIDER || 'wger' }}
-      VITE_AI_PROVIDER: ${{ vars.VITE_AI_PROVIDER || 'anthropic' }}
+      VITE_AI_PROVIDER: ${{ vars.VITE_AI_PROVIDER || 'gemini' }}
       VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
       VITE_BUILD_SHA: ${{ github.sha }}
 

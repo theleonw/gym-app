@@ -13,7 +13,7 @@ export const envSchema = z.object({
     .min(20, 'VITE_SUPABASE_ANON_KEY parece incompleta'),
   VITE_APP_ENV: z.preprocess(emptyToUndefined, z.enum(['development', 'staging', 'production']).default('development')),
   VITE_EXERCISE_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['wger', 'exercisedb']).default('wger')),
-  VITE_AI_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['anthropic', 'gemini']).default('anthropic')),
+  VITE_AI_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['gemini', 'anthropic']).default('gemini')),
   VITE_SENTRY_DSN: z.preprocess(emptyToUndefined, z.url().optional()),
   VITE_APP_VERSION: z.preprocess(emptyToUndefined, z.string().default('0.0.0-dev')),
   VITE_BUILD_SHA: z.preprocess(emptyToUndefined, z.string().default('local')),
@@ -24,7 +24,13 @@ export type AppEnv = z.infer<typeof envSchema>;
 export type EnvResult = { ok: true; env: AppEnv } | { ok: false; issues: string[] };
 
 export function parseEnv(raw: Record<string, unknown>): EnvResult {
-  const result = envSchema.safeParse(raw);
+  // Lovable Cloud escribe VITE_SUPABASE_PUBLISHABLE_KEY; se acepta como alias de la clave anon.
+  const normalized = { ...raw };
+  const anon = normalized.VITE_SUPABASE_ANON_KEY;
+  if ((anon === undefined || anon === '') && typeof normalized.VITE_SUPABASE_PUBLISHABLE_KEY === 'string') {
+    normalized.VITE_SUPABASE_ANON_KEY = normalized.VITE_SUPABASE_PUBLISHABLE_KEY;
+  }
+  const result = envSchema.safeParse(normalized);
   if (result.success) return { ok: true, env: result.data };
   return {
     ok: false,
