@@ -124,6 +124,7 @@ jobs:
         if: always() && env.DB_URL != ''
         run: |
           psql "$DB_URL" -P pager=off -c "select created_at::timestamp(0), task, status, model, attempts, latency_ms, error_code, left(error_detail, 180) as detail from public.ai_generations order by created_at desc limit 15" || true
+          psql "$DB_URL" -f supabase/diagnostics/as_user.sql 2>&1 || true
           psql "$DB_URL" -P pager=off -c "select (select count(*) from public.routines) routines, (select count(*) from public.workout_sessions) sessions, (select count(*) from public.exercises) exercises, (select count(*) from public.user_equipment) equipment_rows" || true
           curl -sf -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
