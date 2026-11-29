@@ -25,15 +25,15 @@ console.log(`Modelos flash disponibles: ${models.join(', ') || `(error ${list.st
 
 console.log(`Orden de modelos que usará la función: ${(await geminiModels(key)).join(' → ')}`);
 const t1 = Date.now();
-if (Deno.env.get('PROBE_E2E') === '1') try {
+try {
   const r = await generateJson({ system: ROUTINE_SYSTEM, prompt, schema: llmRoutineSchema });
   console.log(`EXTREMO A EXTREMO: OK con ${r.model} en ${Date.now() - t1} ms, ${r.attempts} intento(s), ${r.data.days.length} días, tokens out=${r.outputTokens}`);
 } catch (e) {
   console.log(`EXTREMO A EXTREMO: FALLÓ tras ${Date.now() - t1} ms: ${(e as Error).message}`);
 }
 
-
-const jsonSchema = simplifySchema(z.toJSONSchema(llmRoutineSchema, { target: 'draft-2020-12', unrepresentable: 'any' }));
+if (Deno.env.get('PROBE_ALL') !== '1') Deno.exit(0);
+const jsonSchema = simplifySchema(z.toJSONSchema(llmRoutineSchema, { target: 'draft-2020-12', unrepresentable: 'any', io: 'input' }));
 
 const shaped = `${prompt}\n\nResponde SOLO con un objeto JSON que cumpla este JSON Schema (incluye todas las propiedades "required"):\n${JSON.stringify(jsonSchema)}`;
 const variants: { model: string; schema: boolean; thinking: Record<string, unknown> | null }[] = [

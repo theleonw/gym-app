@@ -1,33 +1,49 @@
 import { z } from 'zod';
 
 /** Lo que devuelve el modelo: ejercicios por `exercise_slug` (del catálogo que le pasamos). */
-export const llmExerciseSchema = z.object({
-  exercise_slug: z.string().min(2),
-  target_sets: z.number().int().min(1).max(8),
-  warmup_sets: z.number().int().min(0).max(4),
-  rep_min: z.number().int().min(1).max(30),
-  rep_max: z.number().int().min(1).max(30),
-  target_rir: z.number().min(0).max(4),
-  rest_seconds: z.number().int().min(30).max(300),
-  tempo: z.string().regex(/^[0-9X]{4}$/).nullable(),
-  superset_group: z.number().int().min(1).max(10).nullable(),
-  notes: z.string().max(300).nullable(),
-}).refine((e) => e.rep_min <= e.rep_max, { message: 'rep_min debe ser <= rep_max', path: ['rep_min'] });
+/** Entero acotado: si el modelo se pasa un poco (p. ej. plancha de 45 "reps") se ajusta en vez de fallar. */
+const clampInt = (min: number, max: number) => z.number().transform((v) => Math.min(max, Math.max(min, Math.round(v))));
+const clampNum = (min: number, max: number) => z.number().transform((v) => Math.min(max, Math.max(min, v)));
+/** Tempo tipo "3-0-1-1" o "3011": se normaliza a 4 caracteres o se descarta. */
+const tempoSchema = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((t) => {
+    const c = (t ?? '').toUpperCase().replace(/[^0-9X]/g, '');
+    return c.length === 4 ? c : null;
+  });
+
+/** Lo que devuelve el modelo: ejercicios por `exercise_slug` (del catálogo que le pasamos). */
+export const llmExerciseSchema = z
+  .object({
+    exercise_slug: z.string().min(2),
+    target_sets: clampInt(1, 8),
+    warmup_sets: clampInt(0, 4).default(0),
+    rep_min: clampInt(1, 100),
+    rep_max: clampInt(1, 100),
+    target_rir: clampNum(0, 4).default(2),
+    rest_seconds: clampInt(30, 300),
+    tempo: tempoSchema,
+    superset_group: clampInt(1, 10).nullable().optional().transform((v) => v ?? null),
+    notes: z.string().nullable().optional().transform((v) => (v ? v.slice(0, 300) : null)),
+  })
+  .transform((e) => (e.rep_min > e.rep_max ? { ...e, rep_min: e.rep_max, rep_max: e.rep_min } : e));
 
 export const llmDaySchema = z.object({
-  name: z.string().min(1).max(60),
-  focus: z.string().max(200),
-  weekday: z.number().int().min(1).max(7).nullable(),
-  estimated_minutes: z.number().int().min(20).max(180),
-  notes: z.string().max(500).nullable(),
+  name: z.string().min(1).transform((v) => v.slice(0, 60)),
+  focus: z.string().default('').transform((v) => v.slice(0, 200)),
+  weekday: clampInt(1, 7).nullable().optional().transform((v) => v ?? null),
+  estimated_minutes: clampInt(20, 180).default(60),
+  notes: z.string().nullable().optional().transform((v) => (v ? v.slice(0, 500) : null)),
   exercises: z.array(llmExerciseSchema).min(3).max(12),
 });
 
 export const llmRoutineSchema = z.object({
-  name: z.string().min(1).max(80).default('Rutina IronPath'),
-  description: z.string().max(800).default(''),
-  rationale: z.string().max(1500).default(''),
-  weekly_volume_notes: z.string().max(800).default(''),
+  name: z.string().min(1).default('Rutina IronPath').transform((v) => v.slice(0, 80)),
+  description: z.string().default('').transform((v) => v.slice(0, 800)),
+  rationale: z.string().default('').transform((v) => v.slice(0, 1500)),
+  weekly_volume_notes: z.string().default('').transform((v) => v.slice(0, 800)),
   days: z.array(llmDaySchema).min(1).max(7),
 });
 export type LlmRoutine = z.infer<typeof llmRoutineSchema>;

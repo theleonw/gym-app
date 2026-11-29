@@ -82,8 +82,8 @@ export async function generateJson<S extends z.ZodType>(opts: {
 // ------------------------------------------------------------------ Gemini (REST)
 let geminiModelsCache: string[] | null = null;
 
-/** Medidos con el prompt real: rutina completa en ~10-15 s. */
-const GEMINI_PROVEN = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+/** Medidos con el prompt real (nov 2026): 3.1-flash-lite ~6 s, flash-lite-latest ~13 s; 3.5-flash 55-70 s en hora pico. */
+const GEMINI_PROVEN = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
 
 const flashVersion = (n: string) => parseFloat(n.split('-')[1] ?? '0');
 
@@ -149,7 +149,7 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
   const key = Deno.env.get('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'ai_not_configured', 'Falta GEMINI_API_KEY en los secrets de Supabase.');
   const models = await geminiModels(key);
-  const jsonSchema = simplifySchema(z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any' }));
+  const jsonSchema = simplifySchema(z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any', io: 'input' }));
 
   // Sin "pensamiento" la rutina sale en ~10-20 s en vez de 60-90 s; para este JSON estructurado no aporta.
   const thinking = (model: string) =>
