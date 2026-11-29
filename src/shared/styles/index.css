@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* IRONPATH: negro profundo + acento "ember" (hierro al rojo). Alto contraste para el gimnasio. */
+/* IronPath: negro profundo + acento "ember" (hierro al rojo). Alto contraste para el gimnasio. */
 @theme {
   --color-bg: #08080b;
   --color-surface: #121217;
