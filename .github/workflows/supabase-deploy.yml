@@ -118,3 +118,18 @@ jobs:
           for fn in ai-routine ai-swap-exercise exercise-media; do
             supabase functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes
           done
+
+      # Resumen de las últimas llamadas a la IA (sin datos personales) para diagnosticar fallos.
+      - name: Diagnóstico IA
+        if: always() && env.DB_URL != ''
+        run: |
+          psql "$DB_URL" -P pager=off -c "select created_at::timestamp(0), task, status, model, attempts, latency_ms, error_code, left(error_detail, 180) as detail from public.ai_generations order by created_at desc limit 15" || true
+          psql "$DB_URL" -P pager=off -c "select (select count(*) from public.routines) routines, (select count(*) from public.workout_sessions) sessions, (select count(*) from public.exercises) exercises, (select count(*) from public.user_equipment) equipment_rows" || true
+          curl -sf -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --data-urlencode "sql=select timestamp, event_message from function_logs where level in ('error','warning') order by timestamp desc limit 30" \
+            | jq -r '.result[]? | "\(.timestamp) \(.event_message[0:300])"' || echo "Sin acceso a logs de funciones"
+          curl -sf -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --data-urlencode "sql=select timestamp, event_message from function_edge_logs order by timestamp desc limit 30" \
+            | jq -r '.result[]? | "\(.timestamp) \(.event_message[0:200])"' || true
