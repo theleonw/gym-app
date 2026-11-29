@@ -58,23 +58,32 @@ jobs:
         run: |
           api="https://api.supabase.com/v1/projects/$PROJECT_REF"
           auth="Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
-          host=""; user=""
-          if pool=$(curl -sf -H "$auth" "$api/config/database/pooler"); then
-            host=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_host // empty' <<<"$pool")
-            user=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_user // empty' <<<"$pool")
-          fi
-          if [[ -z "$host" ]]; then
-            region=$(curl -sf -H "$auth" "$api" | jq -r '.region // empty')
-            [[ -n "$region" ]] || { echo "::error::No pude leer la región del proyecto con SUPABASE_ACCESS_TOKEN"; exit 1; }
-            host="aws-0-${region}.pooler.supabase.com"
-          fi
-          [[ -n "$user" ]] || user="postgres.${PROJECT_REF}"
           pw=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
-          url="postgresql://${user}:${pw}@${host}:5432/postgres"
           echo "::add-mask::$pw"
-          echo "::add-mask::$url"
-          echo "Pooler: $host"
-          echo "DB_URL=$url" >> "$GITHUB_ENV"
+          candidates=()
+          if pool=$(curl -sf -H "$auth" "$api/config/database/pooler"); then
+            h=$(jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_host // empty' <<<"$pool")
+            [[ -n "$h" ]] && candidates+=("$h") && echo "Pooler desde la API: $h"
+          else
+            echo "La API del pooler no respondió; pruebo por región."
+          fi
+          region=$(curl -sf -H "$auth" "$api" | jq -r '.region // empty' || true)
+          if [[ -n "$region" ]]; then
+            for shard in aws-0 aws-1 aws-2; do candidates+=("${shard}-${region}.pooler.supabase.com"); done
+          fi
+          [[ ${#candidates[@]} -gt 0 ]] || { echo "::error::No pude leer el proyecto con SUPABASE_ACCESS_TOKEN"; exit 1; }
+          for host in "${candidates[@]}"; do
+            url="postgresql://postgres.${PROJECT_REF}:${pw}@${host}:5432/postgres?sslmode=require"
+            echo "::add-mask::$url"
+            if PGCONNECT_TIMEOUT=10 psql "$url" -Atc 'select 1' >/dev/null 2>/tmp/pgerr; then
+              echo "Conectado por $host"
+              echo "DB_URL=$url" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "No conectó por $host: $(head -c 200 /tmp/pgerr)"
+          done
+          echo "::error::No se pudo conectar a la base. Revisa SUPABASE_DB_PASSWORD (Project Settings → Database → Reset password)."
+          exit 1
 
       - name: Aplicar migraciones
         run: supabase db push --db-url "$DB_URL" --include-all
