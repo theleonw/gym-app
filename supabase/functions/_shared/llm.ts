@@ -82,6 +82,9 @@ export async function generateJson<S extends z.ZodType>(opts: {
 // ------------------------------------------------------------------ Gemini (REST)
 let geminiModelsCache: string[] | null = null;
 
+/** Medidos con el prompt real: rutina completa en ~10-15 s. */
+const GEMINI_PROVEN = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+
 const flashVersion = (n: string) => parseFloat(n.split('-')[1] ?? '0');
 
 /**
@@ -108,7 +111,16 @@ export async function geminiModels(key: string): Promise<string[]> {
   const fallback = available.length ? [] : ['gemini-flash-latest', 'gemini-2.5-flash'];
   const list = [
     ...new Set(
-      [configured, flashes[0], available.includes('gemini-flash-latest') ? 'gemini-flash-latest' : null, flashes[1], lites[0], available.includes('gemini-2.5-flash') ? 'gemini-2.5-flash' : null, ...fallback].filter(
+      [
+        configured,
+        // Los recién lanzados suelen estar saturados (503 tras 30-40 s); primero los ya asentados y rápidos.
+        ...GEMINI_PROVEN.filter((m) => available.includes(m)),
+        flashes[0],
+        available.includes('gemini-flash-latest') ? 'gemini-flash-latest' : null,
+        lites[0],
+        available.includes('gemini-2.5-flash') ? 'gemini-2.5-flash' : null,
+        ...fallback,
+      ].filter(
         (m): m is string => !!m,
       ),
     ),
@@ -158,7 +170,7 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
           ...thinking(model),
         },
       }),
-      signal: AbortSignal.timeout(Math.max(5_000, Math.min(55_000, deadline - Date.now()))),
+      signal: AbortSignal.timeout(Math.max(5_000, Math.min(40_000, deadline - Date.now()))),
     });
 
   let lastStatus = 0;
