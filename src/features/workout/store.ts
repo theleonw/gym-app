@@ -111,6 +111,11 @@ function initialSets(we: WorkoutExercise, ex: ActiveExercise['info'], rx: Prescr
   return sets;
 }
 
+/** Las lecturas de historial nunca deben bloquear el gym: si tardan, se sigue sin ellas. */
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+}
+
 let backupTimer: ReturnType<typeof setTimeout> | null = null;
 function persist(w: ActiveWorkout | null) {
   if (!w) return;
@@ -221,7 +226,10 @@ export const useWorkout = create<WorkoutState>((set, get) => {
       if (get().workout) throw new Error('Ya tienes un entreno en curso.');
       const sessionId = uuid();
       const ids = input.items.map((i) => i.exercise.id);
-      const [last, bests] = await Promise.all([workoutsRepo.lastPerformance(ids, null), workoutsRepo.bests(ids)]);
+      const [last, bests] = await Promise.all([
+        withTimeout(workoutsRepo.lastPerformance(ids, null), 5000, new Map()),
+        withTimeout(workoutsRepo.bests(ids), 5000, new Map()),
+      ]);
       const startedAt = nowIso();
       const session = {
         id: sessionId,
@@ -364,14 +372,31 @@ export const useWorkout = create<WorkoutState>((set, get) => {
         notes: null,
         client_updated_at: nowIso(),
       };
-      const [last, bests] = await Promise.all([workoutsRepo.lastPerformance([e.id], w.session.id), workoutsRepo.bests([e.id])]);
       const info = infoFrom(e);
+      // Se agrega al instante; el historial (última vez y récords) llega después si hay red.
+      const ex: ActiveExercise = { we, info, rx, sets: initialSets(we, info, rx, [], settings.weight_increment_kg), last: [], bests: null };
+      commit({ ...w, exercises: [...w.exercises, ex], currentIndex: w.exercises.length });
+      void (async () => {
+        await workoutsRepo.syncExercise(we);
+        for (const s of ex.sets) await workoutsRepo.syncSet(s);
+      })();
+      const [last, bests] = await Promise.all([
+        withTimeout(workoutsRepo.lastPerformance([e.id], w.session.id), 6000, new Map()),
+        withTimeout(workoutsRepo.bests([e.id]), 6000, new Map()),
+      ]);
       const lastRows = last.get(e.id) ?? [];
-      const ex: ActiveExercise = { we, info, rx, sets: initialSets(we, info, rx, lastRows, settings.weight_increment_kg), last: lastRows, bests: bests.get(e.id) ?? null };
-      const cur = get().workout ?? w;
-      commit({ ...cur, exercises: [...cur.exercises, ex], currentIndex: cur.exercises.length });
-      await workoutsRepo.syncExercise(we);
-      for (const s of ex.sets) await workoutsRepo.syncSet(s);
+      const cur = get().workout;
+      const idx = cur?.exercises.findIndex((x) => x.we.id === we.id) ?? -1;
+      if (!cur || idx < 0) return;
+      const target = cur.exercises[idx]!;
+      const untouched = target.sets.every((s) => !s.is_completed && s.weight_kg === 0);
+      let sets = target.sets;
+      if (untouched && lastRows.length) {
+        const fresh = initialSets(we, info, rx, lastRows, settings.weight_increment_kg);
+        sets = target.sets.map((s, i) => ({ ...s, weight_kg: fresh[i]?.weight_kg ?? s.weight_kg, reps: fresh[i]?.reps ?? s.reps, client_updated_at: nowIso() }));
+        for (const s of sets) void workoutsRepo.syncSet(s);
+      }
+      commit(mutateExercise(cur, idx, (x) => ({ ...x, last: lastRows, bests: bests.get(e.id) ?? null, sets })));
     },
 
     removeExercise(exIdx) {
@@ -387,7 +412,10 @@ export const useWorkout = create<WorkoutState>((set, get) => {
       const w = get().workout;
       const ex = w?.exercises[exIdx];
       if (!w || !ex) return;
-      const [last, bests] = await Promise.all([workoutsRepo.lastPerformance([e.id], w.session.id), workoutsRepo.bests([e.id])]);
+      const [last, bests] = await Promise.all([
+        withTimeout(workoutsRepo.lastPerformance([e.id], w.session.id), 5000, new Map()),
+        withTimeout(workoutsRepo.bests([e.id]), 5000, new Map()),
+      ]);
       const we: WorkoutExercise = { ...ex.we, exercise_id: e.id, replaced_from_exercise_id: ex.we.replaced_from_exercise_id ?? ex.we.exercise_id, client_updated_at: nowIso() };
       const info = infoFrom(e);
       const lastRows = last.get(e.id) ?? [];
