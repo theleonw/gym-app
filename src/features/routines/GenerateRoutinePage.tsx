@@ -1,4 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'motion/react';
+import { LogoMark } from '@/shared/brand/Logo';
+import { useNow } from '@/shared/lib/useNow';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { qk, useCatalog, useExerciseMap, useFeature, useProfile, useRoutine } from '@/data/queries';
@@ -7,7 +10,7 @@ import { aiService, type AdaptReason } from '@/data/services/ai.service';
 import type { AiRoutineResponse } from '@/domain/routine/routine-schema';
 import { FeatureGate } from '@/features/billing/FeatureGate';
 import { WEEKDAY_NAMES } from '@/shared/lib/dates';
-import { Badge, Button, Card, ChipGroup, Icon, Label, NumberStepper, Page, SectionTitle, Spinner, TextArea, useToast } from '@/shared/ui';
+import { Badge, Button, Card, ChipGroup, Icon, Label, NumberStepper, Page, SectionTitle, TextArea, useToast } from '@/shared/ui';
 
 const REASONS: { value: AdaptReason; label: string }[] = [
   { value: 'fatigue', label: 'Estoy fatigado' },
@@ -80,11 +83,7 @@ export function GenerateRoutinePage() {
   return (
     <Page back title={adaptId ? 'Adaptar con IA' : 'Generar rutina con IA'} subtitle={adaptId ? base.data?.name : 'Basada en tu perfil, equipo y lesiones'}>
       {gen.isPending ? (
-        <div className="flex flex-col items-center gap-4 py-20 text-center">
-          <Spinner className="h-10 w-10" />
-          <p className="text-lg font-semibold">{adaptId ? 'Ajustando tu rutina…' : 'Diseñando tu rutina…'}</p>
-          <p className="max-w-xs text-sm text-muted">Calculando volumen por músculo, orden de ejercicios y descansos. Tarda entre 15 y 60 segundos.</p>
-        </div>
+        <GeneratingState adapting={!!adaptId} />
       ) : (
         <div className="space-y-5">
           {adaptId ? (
@@ -187,5 +186,31 @@ function Preview({ result, onBack, onSave, saving, onRegenerate, regenerating }:
       </div>
       <div className="h-24" />
     </Page>
+  );
+}
+
+const GEN_STEPS = ['Leyendo tu perfil, equipo y lesiones', 'Repartiendo volumen por músculo', 'Eligiendo ejercicios y orden', 'Ajustando series, reps y descansos', 'Revisando que todo cuadre'];
+
+function GeneratingState({ adapting }: { adapting: boolean }) {
+  const [t0] = useState(() => Date.now());
+  const now = useNow(1000);
+  const secs = Math.max(0, Math.round((now - t0) / 1000));
+  const step = Math.min(GEN_STEPS.length - 1, Math.floor(secs / 4));
+  return (
+    <div className="flex flex-col items-center gap-5 py-14 text-center">
+      <motion.div animate={{ rotate: [0, 6, -6, 0], scale: [1, 1.06, 1] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}>
+        <LogoMark size={72} />
+      </motion.div>
+      <p className="text-lg font-bold">{adapting ? 'Ajustando tu rutina…' : 'Diseñando tu rutina…'}</p>
+      <ul className="w-full max-w-xs space-y-2 text-left text-sm">
+        {GEN_STEPS.map((label, i) => (
+          <motion.li key={label} initial={{ opacity: 0, x: -8 }} animate={{ opacity: i <= step ? 1 : 0.35, x: 0 }} transition={{ delay: i * 0.08 }} className="flex items-center gap-2">
+            <span className={i < step ? 'text-success' : i === step ? 'text-accent' : 'text-muted'}>{i < step ? '✓' : i === step ? '●' : '○'}</span>
+            {label}
+          </motion.li>
+        ))}
+      </ul>
+      <p className="tabular text-xs text-muted">{secs} s · suele tardar entre 10 y 30 segundos</p>
+    </div>
   );
 }

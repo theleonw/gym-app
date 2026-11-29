@@ -52,7 +52,7 @@ export async function generateJson<S extends z.ZodType>(opts: {
     let raw: unknown;
     try {
       if (provider === 'gemini') {
-        const r = await callGemini(opts.system, prompt, opts.schema, opts.maxOutputTokens ?? 24000, deadline);
+        const r = await callGemini(opts.system, prompt, opts.schema, opts.maxOutputTokens ?? 12000, deadline);
         raw = r.data;
         model = r.model;
         inTok += r.inputTokens ?? 0;
@@ -122,6 +122,10 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
   const jsonSchema = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any' });
   delete (jsonSchema as Record<string, unknown>).$schema;
 
+  // Sin "pensamiento" la rutina sale en ~10-20 s en vez de 60-90 s; para este JSON estructurado no aporta.
+  const thinking = (model: string) =>
+    /^gemini-2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : /^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
+
   const send = (model: string, withSchema: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
@@ -134,12 +138,14 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
           ...(withSchema ? { responseJsonSchema: jsonSchema } : {}),
           maxOutputTokens,
           temperature: 0.6,
+          ...(withSchema ? thinking(model) : {}),
         },
       }),
-      signal: AbortSignal.timeout(Math.max(5_000, Math.min(75_000, deadline - Date.now()))),
+      signal: AbortSignal.timeout(Math.max(5_000, Math.min(55_000, deadline - Date.now()))),
     });
 
   let lastStatus = 0;
+  const tried: string[] = [];
   for (const [i, model] of models.entries()) {
     if (Date.now() > deadline - 20_000) break;
     let res: Response;
@@ -149,15 +155,19 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
       if (res.status === 400) res = await send(model, false);
     } catch {
       lastStatus = 504; // timeout o red: probar el siguiente modelo
+      tried.push(`${model}:timeout`);
+      console.warn(`Gemini ${model} no respondió a tiempo; probando el siguiente modelo`);
       continue;
     }
     if (res.status === 401 || res.status === 403) throw new HttpError(503, 'ai_not_configured', 'GEMINI_API_KEY inválida o sin permisos.');
     if (res.status === 404) {
       lastStatus = 404;
+      tried.push(`${model}:404`);
       continue;
     }
     if (res.status === 429 || res.status >= 500) {
       lastStatus = res.status;
+      tried.push(`${model}:${res.status}`);
       console.warn(`Gemini ${model} respondió ${res.status}; probando el siguiente modelo`);
       if (i < models.length - 1) await sleep(800);
       continue;
@@ -178,8 +188,9 @@ async function callGemini(system: string, prompt: string, schema: z.ZodType, max
       outputTokens: body.usageMetadata?.candidatesTokenCount ?? null,
     };
   }
-  if (lastStatus === 429) throw new HttpError(429, 'ai_rate_limited', 'Alcanzaste el límite gratuito de Gemini por minuto. Espera un minuto e intenta de nuevo.');
-  throw new HttpError(503, 'ai_unavailable', 'Los servidores de Gemini están saturados en este momento. Intenta de nuevo en unos minutos.');
+  const detail = tried.length ? ` [${tried.join(', ')}]` : '';
+  if (lastStatus === 429) throw new HttpError(429, 'ai_rate_limited', `Alcanzaste el límite gratuito de Gemini por minuto. Espera un minuto e intenta de nuevo.${detail}`);
+  throw new HttpError(503, 'ai_unavailable', `Gemini no respondió a tiempo. Intenta de nuevo en unos minutos.${detail}`);
 }
 
 // ------------------------------------------------------------------ Anthropic (SDK oficial)
