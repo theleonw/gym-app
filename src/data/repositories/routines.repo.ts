@@ -60,6 +60,17 @@ export const routinesRepo = {
     return unwrap(await getSupabase().rpc('save_routine', { p_payload: parsed })) as string;
   },
 
+  /** Rutina manual vacía con N días (los ejercicios se agregan en el editor). */
+  async createEmpty(name: string, dayNames: string[]): Promise<string> {
+    const uid = await requireUserId();
+    const sb = getSupabase();
+    const r = unwrap(await sb.from('routines').insert({ user_id: uid, name, source: 'manual' }).select('id').single()) as { id: string };
+    if (dayNames.length) {
+      unwrap(await sb.from('routine_days').insert(dayNames.map((n, i) => ({ routine_id: r.id, user_id: uid, name: n, position: i }))));
+    }
+    return r.id;
+  },
+
   async update(id: string, patch: Partial<Pick<Routine, 'name' | 'description' | 'is_template'>>): Promise<void> {
     unwrap(await getSupabase().from('routines').update(patch).eq('id', id));
   },

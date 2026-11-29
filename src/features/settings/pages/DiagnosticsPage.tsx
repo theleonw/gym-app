@@ -81,7 +81,7 @@ export function DiagnosticsPage() {
   };
 
   return (
-    <main className="safe-top safe-bottom mx-auto flex min-h-full max-w-lg flex-col gap-6 p-5">
+    <main className="safe-top mx-auto flex min-h-full max-w-lg flex-col gap-6 p-5 pb-28">
       <header>
         <h1 className="text-3xl font-bold">Diagnóstico</h1>
         <p className="text-muted">Gym Recomp v{env.VITE_APP_VERSION} · {env.VITE_BUILD_SHA.slice(0, 7)}</p>
