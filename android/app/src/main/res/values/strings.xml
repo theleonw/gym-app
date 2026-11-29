@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Gym Recomp</string>
-    <string name="title_activity_main">Gym Recomp</string>
+    <string name="app_name">FORJA</string>
+    <string name="title_activity_main">FORJA</string>
     <string name="package_name">com.theleonw.gymrecomp</string>
     <string name="custom_url_scheme">com.theleonw.gymrecomp</string>
 </resources>

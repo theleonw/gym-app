@@ -46,7 +46,7 @@ export function AuthPage() {
         <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-accent text-black">
           <Icon name="dumbbell" size={44} strokeWidth={2.5} />
         </div>
-        <h1 className="text-3xl font-black">Gym Recomp</h1>
+        <h1 className="text-3xl font-black">FORJA</h1>
         <p className="text-muted">Entrena con método. Progresa cada semana.</p>
       </div>
 

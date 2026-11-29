@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.theleonw.gymrecomp',
-  appName: 'Gym Recomp',
+  appName: 'FORJA',
   webDir: 'dist',
   android: {
     // Permite depurar el WebView desde chrome://inspect solo en builds debug.

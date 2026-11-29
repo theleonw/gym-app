@@ -1,4 +1,4 @@
-# Gym Recomp App
+# FORJA
 
 App móvil (React + Vite + TypeScript + Tailwind + Capacitor) para entrenamiento de fuerza, hipertrofia y recomposición corporal, con backend en Supabase e IA (Gemini por defecto, Claude opcional).
 
